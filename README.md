@@ -3,7 +3,34 @@
 Home Assistant Add-on Repository mantido por **Smart House**, derivado do
 [ReThink](https://github.com/anszom/rethink).
 
-## Versão 1.4.0 — comandos CST capturados pelo LG ThinQ
+## Versão 1.5.0 — nomes e IDs sincronizados
+
+Ao editar o nome pelo painel LG Local Thing, o ID também acompanha o nome:
+**Living esquerda → `climate.living_esquerda`**. Sensores e controles auxiliares
+recebem o mesmo prefixo, mantendo o sufixo da função. Espaços viram `_`,
+acentos são removidos e as letras ficam minúsculas.
+
+A atualização aplica a regra aos nomes já cadastrados assim que os aparelhos
+publicam seu MQTT Discovery. A sincronização usa o registro do HA, sem excluir
+entidades nem mudar os `unique_id` físicos, tópicos MQTT ou cômodos. Se o HA
+estiver indisponível, tenta novamente a cada 30 segundos. Aparelhos desconectados
+serão sincronizados quando voltarem e publicarem suas entidades.
+
+**Revise automações, scripts e cartões que usam os IDs antigos.** Referências
+textuais não são reescritas pelo add-on. O nome definido neste painel é a fonte
+dos IDs; mudanças manuais no ID pelo HA serão reconciliadas novamente.
+
+Novos nomes que colidem com outro aparelho são recusados. Nomes duplicados
+herdados recebem sufixos numéricos determinísticos. Se o ID desejado já pertence
+a outra entidade do HA, ela não é alterada: o ID antigo fica mantido e o log
+mostra o conflito. Renomeie o aparelho ou libere o ID para concluir a sincronização.
+
+Atualize para **1.5.0**, sem desinstalar, e reabra a interface web. A construção
+da imagem ocorre no Supervisor durante a atualização. Testes automatizados
+cobrem migração, renomeação, conflitos e novas tentativas; a validação na sua
+instalação real ainda precisa ser feita após instalar.
+
+## Histórico: versão 1.4.0 — comandos CST capturados pelo LG ThinQ
 
 O AMNW24GTBA0 (`CST_570004_WW`) recebe comandos baseados na sessão de capturas
 do aplicativo LG de 15/09/2026. Os demais modelos mantêm seus drivers.
@@ -88,8 +115,8 @@ Smart House, ícone LG e configuração de nome e cômodo no mesmo formulário.
 - **Primeiro cadastro:** o aparelho aparece como “Novo aparelho LG”. Clique em
   **Configurar aparelho**, informe o nome e escolha um cômodo existente ou
   **Criar novo cômodo**. Também é possível deixar o cômodo para depois.
-- **Depois do cadastro:** use **Editar**. Alterar o nome preserva
-  os identificadores das entidades já criadas e as automações que os utilizam.
+- **Depois do cadastro:** use **Editar**. Alterar o nome atualiza os IDs
+  das entidades; revise referências aos IDs antigos nas automações e cartões.
 - O cômodo é uma área real do Home Assistant. O add-on associa o dispositivo
   MQTT a essa área; entidades sem área própria herdam a área do dispositivo.
   Uma área definida individualmente em uma entidade não é sobrescrita.
@@ -102,7 +129,7 @@ Smart House, ícone LG e configuração de nome e cômodo no mesmo formulário.
   novamente depois. Renomear sem escolher um cômodo mantém a associação atual.
 
 Para atualizar, procure atualizações na loja de aplicativos/complementos,
-abra **LG Local Thing** e instale **1.3.0**. Aguarde a construção e inicialização,
+abra **LG Local Thing** e instale **1.5.0**. Aguarde a construção e inicialização,
 então reabra a Interface Web. Os dados em `/data/` são mantidos; não desinstale
 o add-on para atualizar. Esta versão habilita `homeassistant_api` para gerenciar
 áreas usando a autorização interna do Supervisor, sem pedir token ao usuário.

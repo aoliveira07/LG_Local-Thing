@@ -2,10 +2,10 @@ name: "LG Local Thing"
 
 description: >
   Fully local replacement for LG's ThinQ cloud. Smart House local build
-  with persistent friendly names, stable Home Assistant entity IDs,
+  with persistent friendly names, Home Assistant entity IDs that follow device names,
   configurable MQTT and frozen upstream source.
 
-version: "1.4.0"
+version: "1.5.0"
 
 slug: lg_local_thing
 

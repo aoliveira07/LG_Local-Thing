@@ -59,6 +59,17 @@ export class FriendlyNameStore {
                 }
             }
 
+            // Migrate old display-only renames on startup. Resolve legacy duplicate names
+            // deterministically without losing either device or its physical identity.
+            const used = new Set<string>()
+            for (const id of Object.keys(database).sort()) {
+                const base = slugify(database[id].name) || database[id].entityBase
+                let candidate = base
+                let suffix = 2
+                while (used.has(candidate)) candidate = `${base}_${suffix++}`
+                database[id].entityBase = candidate
+                used.add(candidate)
+            }
             this.database = database
         } catch (err: any) {
             if (err?.code === 'ENOENT') {
@@ -85,29 +96,10 @@ export class FriendlyNameStore {
         const database = this.load()
         const current = database[id]
 
-        let entityBase: string
-
-        if (current) {
-            /*
-             * Once Home Assistant has created entities from this base it becomes structural.
-             * Renaming the appliance later changes only the friendly display name.
-             */
-            entityBase = current.entityBase
-        } else {
-            entityBase = slugify(name)
-
-            if (!entityBase)
-                throw new Error('Device name must contain at least one letter or number')
-
-            const conflictingDevice = Object.entries(database).find(
-                ([otherId, identity]) => otherId !== id && identity.entityBase === entityBase,
-            )
-
-            if (conflictingDevice)
-                throw new Error(
-                    `Entity base "${entityBase}" is already assigned to another device`,
-                )
-        }
+        const entityBase = current?.name === name ? current.entityBase : slugify(name)
+        if (!entityBase) throw new Error('Device name must contain at least one letter or number')
+        if (Object.entries(database).some(([otherId, identity]) => otherId !== id && identity.entityBase === entityBase))
+            throw new Error(`Entity base "${entityBase}" is already assigned to another device`)
 
         const identity: FriendlyIdentity = { ...current, name, entityBase, ...(area ? { ...area, areaPending: true } : {}) }
         const next = { ...database, [id]: identity }

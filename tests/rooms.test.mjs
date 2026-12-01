@@ -13,26 +13,26 @@ after(() => rmSync(identityDir, {recursive:true, force:true}))
 const moduleAt = (name) => import(pathToFileURL(join(build, name)).href)
 const { FriendlyNameStore, friendlyNames } = await moduleAt('util/friendly-names.js')
 const { HomeAssistantAreas, isIngressAddress } = await moduleAt('util/ha-areas.js')
-const { Connection } = await moduleAt('cloud/homeassistant.js')
+const { Connection, desiredEntityIds } = await moduleAt('cloud/homeassistant.js')
 const { app } = await moduleAt('management/index.js')
 const { DeviceManager } = await moduleAt('cloud/devmgr.js')
 const { WebSocketServer } = await import(pathToFileURL(join(build, '../node_modules/ws/wrapper.mjs')).href)
 
-test('old 1.0.0 database survives room assignment, renaming and restart without changing entity IDs', () => {
+test('old 1.0.0 database survives room assignment, renaming and restart with entity IDs following the current name', () => {
     const dir=mkdtempSync(join(tmpdir(),'lg-room-')), file=join(dir,'names.json')
     try {
         writeFileSync(file, JSON.stringify({existing:{name:'Ar Casal',entityBase:'ar_casal'}}))
         const store=new FriendlyNameStore(file)
         assert.deepEqual(store.get('existing'),{name:'Ar Casal',entityBase:'ar_casal'})
         store.set('existing','Ar Suíte',{room:'Suíte',areaId:'suite'})
-        assert.equal(store.get('existing').entityBase,'ar_casal')
+        assert.equal(store.get('existing').entityBase,'ar_suite')
         assert.equal(new FriendlyNameStore(file).get('existing').areaPending,true)
         store.markAreaSynced('existing','wrong'); assert.equal(store.pending().length,1)
         store.markAreaSynced('existing','suite'); assert.equal(store.pending().length,0)
         store.set('existing','Novo nome'); assert.equal(store.get('existing').room,'Suíte')
         store.set('existing','Novo nome',{room:'',areaId:null})
         assert.equal(new FriendlyNameStore(file).get('existing').areaId,null)
-        assert.throws(()=>store.set('new','Ar Casal'),/already assigned/)
+        assert.throws(()=>store.set('new','Novo nome'),/already assigned/)
         assert.throws(()=>store.set('new',' '),/empty/)
         assert.throws(()=>store.set('new','a'.repeat(81)),/80/)
     } finally {rmSync(dir,{recursive:true,force:true})}
@@ -60,7 +60,9 @@ test('discovery gates unnamed devices and preserves unique IDs and topic on rena
     assert.equal(first.components.climate.default_entity_id,'climate.ar_sala')
     friendlyNames.set('unit-1','Ar Escritório',{room:'Escritório',areaId:'escritorio'})
     Connection.prototype.publishConfig.call(connection,'unit-1',config)
-    const next=JSON.parse(sent[1][1]);assert.equal(next.device.name,'Ar Escritório');assert.deepEqual(next.components,first.components);assert.equal(sent[0][0],sent[1][0])
+    const next=JSON.parse(sent[1][1]);assert.equal(next.device.name,'Ar Escritório');assert.equal(next.components.climate.default_entity_id,'climate.ar_escritorio');assert.equal(next.components.temperature.default_entity_id,'sensor.ar_escritorio_temperature');assert.equal(next.components.climate.unique_id,first.components.climate.unique_id);assert.equal(sent[0][0],sent[1][0])
+    friendlyNames.set('unit-1','Living esquerda')
+    assert.equal(desiredEntityIds('unit-1')[0].entityId,'climate.living_esquerda')
 })
 
 test('HA WebSocket authentication, existing/new rooms, exact identifier and removal',async()=>{
@@ -119,5 +121,64 @@ test('room APIs reject direct LAN requests even with spoofed ingress headers',as
         const headers={'X-Forwarded-For':'172.30.32.2','X-Ingress-Path':'/api/hassio_ingress/fake','Content-Type':'application/json'}
         assert.equal((await fetch(url+'/areas',{headers})).status,403)
         assert.equal((await fetch(url+'/device/unit-1/name',{method:'POST',headers,body:JSON.stringify({name:'Name',areaId:'sala'})})).status,403)
+        assert.equal((await fetch(url+'/device/unit-1/name',{method:'POST',headers,body:JSON.stringify({name:'Name'})})).status,403)
     } finally {server.closeAllConnections();await new Promise(r=>server.close(r))}
+})
+
+
+test('upgrade derives IDs from existing names and retains room data across restart', () => {
+    const dir=mkdtempSync(join(tmpdir(),'lg-migrate-')),file=join(dir,'names.json')
+    try {
+        writeFileSync(file,JSON.stringify({a:{name:'Living esquerda',entityBase:'ar_5',areaId:'living'},b:{name:'Living esquerda',entityBase:'ar_6'}}))
+        const store=new FriendlyNameStore(file)
+        assert.equal(store.get('a').entityBase,'living_esquerda')
+        assert.equal(store.get('b').entityBase,'living_esquerda_2')
+        store.set('b','Living esquerda',{room:'Sala',areaId:'sala'})
+        assert.equal(store.get('b').entityBase,'living_esquerda_2')
+        store.set('a','Suíte esquerda')
+        const restored=new FriendlyNameStore(file)
+        assert.equal(restored.get('a').entityBase,'suite_esquerda')
+        assert.equal(restored.get('a').areaId,'living')
+    } finally {rmSync(dir,{recursive:true,force:true})}
+})
+
+test('registry renames exact MQTT entities, retries, preserves foreign entities and rejects collisions',async()=>{
+    const server=new WebSocketServer({port:0,host:'127.0.0.1'});await once(server,'listening')
+    const entities=[
+        {device_id:'device',platform:'mqtt',unique_id:'physical',entity_id:'climate.ar_5'},
+        {device_id:'foreign',platform:'mqtt',unique_id:'physical',entity_id:'climate.other'},
+        {device_id:'device',platform:'other',unique_id:'physical',entity_id:'climate.foreign_integration'},
+    ]
+    let rejectUpdate=true, updates=0
+    server.on('connection',ws=>{
+        ws.send(JSON.stringify({type:'auth_required'}))
+        ws.on('message',raw=>{
+            const m=JSON.parse(raw)
+            if(m.type==='auth'){ws.send(JSON.stringify({type:'auth_ok'}));return}
+            let result,success=true
+            if(m.type==='config/device_registry/list')result=[{id:'device',identifiers:[['mqtt','unit']]}]
+            if(m.type==='config/entity_registry/list')result=entities
+            if(m.type==='config/entity_registry/update'){
+                if(rejectUpdate)success=false
+                else {entities.find(e=>e.entity_id===m.entity_id).entity_id=m.new_entity_id;updates++;result={}}
+            }
+            ws.send(JSON.stringify({id:m.id,type:'result',success,result}))
+        })
+    })
+    try {
+        const client=new HomeAssistantAreas(`ws://127.0.0.1:${server.address().port}`,'test')
+        const target=[{uniqueId:'physical',entityId:'climate.living_esquerda'}]
+        await assert.rejects(client.renameEntities('unit',target),/recusou/)
+        assert.equal(entities[0].entity_id,'climate.ar_5')
+        rejectUpdate=false
+        assert.equal(await client.renameEntities('unit',target),true)
+        assert.equal(await client.renameEntities('unit',target),true)
+        assert.equal(updates,1)
+        assert.equal(entities[1].entity_id,'climate.other')
+        assert.equal(entities[2].entity_id,'climate.foreign_integration')
+        await assert.rejects(client.renameEntities('unit',[{uniqueId:'physical',entityId:'climate.other'}]),/ocupado/)
+        assert.equal(await client.renameEntities('unit',[{uniqueId:'missing',entityId:'sensor.missing'}]),false)
+        assert.equal(await client.renameEntities('absent',target),false)
+        assert.equal(updates,1)
+    } finally {for(const ws of server.clients)ws.terminate();await new Promise(r=>server.close(r))}
 })

@@ -1,3 +1,4 @@
+import { desiredEntityIds, publishedDiscoveries } from '@/cloud/homeassistant'
 import { commandSource } from '@/util/command-source'
 // LG Local Thing: authenticated HA room management, 2026-09-14. GPL v2.
 import { WebSocketExpress, ExtendedWebSocket } from 'websocket-express'
@@ -44,6 +45,12 @@ export function app(ha: HA_bridge, manager: DeviceManager, bridge: Bridge | unde
                         refreshDevices()
                     }
                 } catch { /* Keep pending for the next discovery / retry. No credentials in logs. */ }
+            }
+            for (const id of publishedDiscoveries.keys()) {
+                if (shuttingDown) break
+                if (savingDevices.has(id)) continue
+                try { await areas.renameEntities(id, desiredEntityIds(id)) }
+                catch (error) { console.warn('LG Local Thing: sincronização de IDs pendente:', (error as Error).message) }
             }
         } finally { syncingAreas = false }
     }
@@ -177,7 +184,7 @@ export function app(ha: HA_bridge, manager: DeviceManager, bridge: Bridge | unde
      *   "Ar Casal" -> entityBase "ar_casal"
      *
      * Later rename:
-     *   "Ar Suite" -> entityBase remains "ar_casal"
+     *   "Ar Suite" -> entityBase becomes "ar_suite"
      *
      * Saving also republishes this device's MQTT Discovery configuration.
      * The HA-side unique_id remains based on the physical device id.
@@ -205,7 +212,7 @@ export function app(ha: HA_bridge, manager: DeviceManager, bridge: Bridge | unde
             }
 
             const hasArea = Object.prototype.hasOwnProperty.call(req.body, 'areaId')
-            if ((hasArea || req.body.newArea !== undefined) && !requireIngress(req, res)) return
+            if (!requireIngress(req, res)) return
             if (!req.body.name.trim() || req.body.name.trim().length > 80) {
                 res.status(400).end('Informe um nome entre 1 e 80 caracteres.')
                 return
@@ -222,8 +229,8 @@ export function app(ha: HA_bridge, manager: DeviceManager, bridge: Bridge | unde
                 /*
                  * If the model is supported, this is the moment the first
                  * Discovery packet is allowed through. On subsequent saves
-                 * it republishes the same unique_ids/default entity IDs with
-                 * only the user-facing device name changed.
+                 * it preserves unique_ids and publishes the new default entity IDs.
+                 * The registry worker also updates already registered entities.
                  */
                 ha.haDevices.get(id)?.publishConfig()
 

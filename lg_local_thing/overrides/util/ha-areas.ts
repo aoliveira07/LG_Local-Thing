@@ -42,7 +42,7 @@ export class HomeAssistantAreas {
                     if (!request) return
                     pending.delete(message.id)
                     if (message.success) request.resolve(message.result)
-                    else request.reject(new Error('Home Assistant recusou a operação de cômodo. Atualize a lista e tente novamente.'))
+                    else request.reject(new Error('Home Assistant recusou a operação de registro. Atualize a lista e tente novamente.'))
                 }
             } catch { fail('Resposta inválida do Home Assistant.') }
         })
@@ -78,6 +78,31 @@ export class HomeAssistantAreas {
             const area = areas.find((a) => a.area_id === areaId)
             if (!area) throw new Error('O cômodo não existe mais. Atualize a lista.')
             return { areaId: area.area_id, room: area.name }
+        })
+    }
+
+    /** Update only entities belonging to this exact device and discovery unique ID. */
+    renameEntities(identifier: string, desired: Array<{ uniqueId: string; entityId: string }>): Promise<boolean> {
+        return this.session(async (call) => {
+            const devices: RegistryDevice[] = await call('config/device_registry/list')
+            const matches = devices.filter((d) => d.identifiers?.some(([domain, id]) => domain === 'mqtt' && id === identifier))
+            if (matches.length !== 1) return false
+            const entities: Array<{ entity_id: string; unique_id: string; platform: string; device_id: string }> =
+                await call('config/entity_registry/list')
+            let complete = true
+            for (const target of desired) {
+                const domain = target.entityId.split('.')[0]
+                const candidates = entities.filter((entry) => entry.device_id === matches[0].id &&
+                    entry.platform === 'mqtt' && entry.unique_id === target.uniqueId && entry.entity_id.split('.')[0] === domain)
+                if (candidates.length !== 1) { complete = false; continue }
+                const entry = candidates[0]
+                if (entry.entity_id === target.entityId) continue
+                if (entities.some((other) => other.entity_id === target.entityId))
+                    throw new Error(`ID de entidade ocupado: ${target.entityId}. Renomeie o aparelho ou libere esse ID no HA.`)
+                await call('config/entity_registry/update', { entity_id: entry.entity_id, new_entity_id: target.entityId })
+                entry.entity_id = target.entityId
+            }
+            return complete
         })
     }
 

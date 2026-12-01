@@ -50,26 +50,17 @@ function componentSlug(value: string): string {
     return slug || 'entity'
 }
 
-/*
- * Smart House entity identity policy
- *
- * The user-facing name can change at any time. The entityBase is created only
- * when the friendly name is configured for the first time and is never changed
- * afterwards.
- *
- * Example:
- *
- *   name       = "Ar Casal"
- *   entityBase = "ar_casal"
- *
- * Primary climate entity:
- *   default_entity_id = climate.ar_casal
- *
- * After changing the display name to "Ar Suite":
- *   device.name        = "Ar Suite"
- *   default_entity_id  = climate.ar_casal
- *   unique_id          = unchanged
- */
+// Names determine entity IDs; unique IDs and MQTT topics remain physical identities.
+export const publishedDiscoveries = new Map<string, DeviceDiscovery>()
+export function desiredEntityIds(id: string): Array<{ uniqueId: string; entityId: string }> {
+    const config = publishedDiscoveries.get(id)
+    const identity = friendlyNames.get(id)
+    if (!config || !identity) return []
+    return Object.values(applyFriendlyIdentity(config, identity).components)
+        .filter((component) => typeof component.unique_id === 'string')
+        .map((component) => ({ uniqueId: component.unique_id, entityId: component.default_entity_id as string }))
+}
+
 function applyFriendlyIdentity(config: DeviceDiscovery, identity: FriendlyIdentity): DeviceDiscovery {
     const componentEntries = Object.entries(config.components)
 
@@ -219,7 +210,9 @@ export class Connection extends TypedEmitter<ConnectionEvents> {
         }
 
         const namedConfig = applyFriendlyIdentity(config, identity)
-        const configPayload = JSON.stringify(recursiveReplace(namedConfig, replacements))
+        const resolved = recursiveReplace(namedConfig, replacements) as DeviceDiscovery
+        publishedDiscoveries.set(id, resolved)
+        const configPayload = JSON.stringify(resolved)
 
         log('publish', configPayload)
         this.client.publish(discoveryTopic + '/config', configPayload)

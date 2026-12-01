@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0 — IDs das entidades acompanham o nome
+
+- Editar o nome no painel atualiza também os IDs das entidades no registro do HA.
+- Migração dos nomes já salvos após a atualização e o MQTT Discovery do aparelho.
+- Unique IDs físicos, tópicos MQTT e cômodos são preservados.
+- Nova tentativa a cada 30 segundos quando o HA/discovery ainda não está disponível.
+- IDs ocupados não são sobrescritos; o conflito aparece no log do add-on.
+- Revise automações, scripts e cartões que referenciam os IDs antigos.
+
 ## 1.4.0 — Comandos CST baseados nas capturas LG
 
 - Ventilação Força (7), com temperatura de 18 °C em refrigeração.

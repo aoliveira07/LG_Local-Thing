@@ -99,7 +99,7 @@ function openIdentity(id) {
     const d = devices[id]; if (!d) return
     editingId=id; $('identity-form').reset(); $('identity-error').hidden=true; $('new-area-field').hidden=true
     $('identity-title').textContent = d.name ? 'Editar nome e cômodo' : 'Configurar novo aparelho'
-    $('identity-description').textContent = d.name ? 'O nome pode mudar. Os IDs das entidades e suas automações serão preservados.' : 'Dê um nome ao aparelho e escolha onde ele fica. Ao salvar, os modelos compatíveis serão adicionados ao Home Assistant.'
+    $('identity-description').textContent = d.name ? 'O nome também altera os IDs das entidades no Home Assistant. Revise automações e cartões que usam os IDs antigos.' : 'Dê um nome ao aparelho e escolha onde ele fica. Ao salvar, os modelos compatíveis serão adicionados ao Home Assistant.'
     $('device-name').value=d.name || ''; $('device-name').placeholder=d.cloudName || 'Ex.: Ar-condicionado Sala'
     $('identity-save').textContent=d.name ? 'Salvar alterações' : 'Salvar e adicionar ao HA'
     $('identity-dialog').showModal(); $('device-name').focus(); void loadAreas(id)
